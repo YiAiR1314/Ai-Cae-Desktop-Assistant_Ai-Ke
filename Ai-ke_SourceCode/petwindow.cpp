@@ -223,7 +223,7 @@ PetWindow::PetWindow(QWidget *parent) : QWidget(parent) {
     bgLabel->setFixedSize(120, 120);
     
     // 直接加载你的图片，缩放以适应窗口
-    QString imagePath = QString(PROJECT_SOURCE_DIR) + "/ai-cae-girl_3Dpic.png";
+    QString imagePath = QString(PROJECT_SOURCE_DIR) + "/images/ai-ke_GirdGirl.png";
     QPixmap pixmap(imagePath);
     bgLabel->setPixmap(pixmap.scaled(120, 120, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     bgLabel->move(0, 0);
