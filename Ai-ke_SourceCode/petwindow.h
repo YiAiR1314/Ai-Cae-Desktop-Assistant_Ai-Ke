@@ -9,6 +9,7 @@
 #include <QSettings>
 #include <QPoint>
 #include <QLabel>
+#include <QTextCursor>
 
 // ================= 自定义透明 QLabel =================
 class TransparentLabel : public QLabel {
@@ -25,17 +26,21 @@ class ChatDialog : public QWidget {
 public:
     ChatDialog(QWidget *parent = nullptr);
     void appendMessage(const QString &msg, bool isUser);
+	void updateTheme();
 
 private:
     QTextEdit *chatHistory;
     QLineEdit *inputBox;
     QNetworkAccessManager *networkManager;
+	QWidget *whiteBox;
+    QPushButton *sendBtn;
+    TransparentLabel *bgImageLabel;
 	void enterEvent(QEnterEvent *event) override;
     void leaveEvent(QEvent *event) override;
     void sendToAI(const QString &userMessage);
 };
 
-// ================= 桌面小狮子 =================
+// ================= 桌面助手 =================
 class PetWindow : public QWidget {
     Q_OBJECT
 public:

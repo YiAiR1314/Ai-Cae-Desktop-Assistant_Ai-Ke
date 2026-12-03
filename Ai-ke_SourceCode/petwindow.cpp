@@ -25,6 +25,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonDocument>
+#include <QFile>
 
 // ================= TransparentLabel 的实现 =================
 void TransparentLabel::paintEvent(QPaintEvent *event) {
@@ -46,7 +47,7 @@ void TransparentLabel::paintEvent(QPaintEvent *event) {
 }
 
 // ================= ChatDialog 的实现 =================
-ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {
+ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {  
     networkManager = new QNetworkAccessManager(this);
     setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     setAttribute(Qt::WA_TranslucentBackground);
@@ -64,15 +65,14 @@ ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {
     QVBoxLayout *mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(shadowMargin, shadowMargin, shadowMargin, shadowMargin);
 
-    QWidget *whiteBox = new QWidget(this);
+    whiteBox = new QWidget(this);
     whiteBox->setStyleSheet("background-color: #ffffff; border-radius: 10px;"); 
     mainLayout->addWidget(whiteBox);
 
     // 背景图片
-    TransparentLabel *bgImageLabel = new TransparentLabel(whiteBox); 
-    QString imagePath = QString(PROJECT_SOURCE_DIR) + "/images/ai-ke_GirdGirl.png";
-    QPixmap bgPixmap(imagePath);
-    
+    bgImageLabel = new TransparentLabel(whiteBox); 
+    QPixmap bgPixmap(":/images/ai-ke_GirdGirl.png");
+
     if (!bgPixmap.isNull()) {
         bgImageLabel->setPixmap(bgPixmap);
         bgImageLabel->opacityValue = 0.3;
@@ -104,7 +104,7 @@ ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {
     inputBox->setStyleSheet("border: 1px solid #ccc; border-radius: 15px; padding: 5px 10px; background-color: rgba(255, 255, 255, 200);");
     inputBox->setMinimumHeight(30);
     
-    QPushButton *sendBtn = new QPushButton("发送", whiteBox);
+    sendBtn = new QPushButton("发送", whiteBox);
     sendBtn->setStyleSheet("background-color: #8f91d7; color: white; border-radius: 15px; padding: 5px 15px;");
     sendBtn->setMinimumHeight(30);
     
@@ -117,11 +117,13 @@ ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {
         if (!text.isEmpty()) {
             appendMessage(text, true);
             inputBox->clear();
-            appendMessage("思考中...咕叽咕叽...", false); 
+            // appendMessage("思考中...咕叽咕叽...", false); 
             sendToAI(text); 
         }
     });
     connect(inputBox, &QLineEdit::returnPressed, sendBtn, &QPushButton::click);
+    // 初始化完毕后，立刻调用刷新主题
+    updateTheme(); 
 }
 
 void ChatDialog::enterEvent(QEnterEvent *event) {
@@ -133,38 +135,53 @@ void ChatDialog::leaveEvent(QEvent *event) {
 }
 
 void ChatDialog::appendMessage(const QString &msg, bool isUser) {
-    QString nameColor = isUser ? "#c5ad24" : "#8f91d7"; 
+    // 读取当前主题
+    QString configPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/config.ini";
+    QSettings settings(configPath, QSettings::IniFormat);
+    bool isDark = settings.value("Theme/DarkMode", false).toBool();
+    
+    QString nameColor = isUser ? "#00e5ff" : (isDark ? "#b388ff" : "#8f91d7"); 
+    QString userMsgColor = isDark ? "#ffffff" : "#000000"; 
+    QString aiMsgColor = isDark ? "#d4d4d4" : "#333333"; 
+    QString codeBg = isDark ? "#222222" : "#f0f0f0";   
     QString name = isUser ? "仿真狂人" : "珂";
     
+    // 基础文本转义和换行处理
+    QString safeMsg = msg.toHtmlEscaped(); 
+    safeMsg.replace("\n", "<br>");
+    
     if (isUser) {
-        QString safeMsg = msg.toHtmlEscaped(); 
-        safeMsg.replace("\n", "<br>");
-        chatHistory->append(QString("<span style='color:%1; font-weight:bold;'>%2:</span><br><span style='color:black;'>%3</span><br>")
-                            .arg(nameColor, name, safeMsg));
-        return;
+        chatHistory->append(QString("<span style='color:%1; font-weight:bold;'>%2:</span><br><span style='color:%3;'>%4</span><br>")
+                            .arg(nameColor, name, userMsgColor, safeMsg));
+        return; // 用户消息处理完直接返回，不走下面的 Markdown 解析
     }
 
+    // 🌟 只有在 AI 回复时，才解析 Markdown 的代码块和加粗
     QString htmlMsg = msg.toHtmlEscaped(); 
     htmlMsg.replace(QRegularExpression("\\*\\*(.*?)\\*\\*"), "<b>\\1</b>");
-    htmlMsg.replace(QRegularExpression("`(.*?)`"), "<code style='background-color:#eee; padding:2px; border-radius:3px;'>\\1</code>");
-    htmlMsg.replace(QRegularExpression("```(.*?)```"), "<pre style='background-color:#f4f4f4; padding:5px; border-radius:5px; font-size:11px;'>\\1</pre>");
+    htmlMsg.replace(QRegularExpression("`(.*?)`"), QString("<code style='background-color:%1; padding:2px; border-radius:3px;'>\\1</code>").arg(codeBg));
+    htmlMsg.replace(QRegularExpression("```(.*?)```"), QString("<pre style='background-color:%1; padding:5px; border-radius:5px; font-size:11px;'>\\1</pre>").arg(codeBg));
     htmlMsg.replace("\n", "<br>");
 
-    chatHistory->append(QString("<span style='color:%1; font-weight:bold;'>%2:</span><br><span style='color:#333;'>%3</span><br>")
-                        .arg(nameColor, name, htmlMsg));
+    chatHistory->append(QString("<span style='color:%1; font-weight:bold;'>%2:</span><br><span style='color:%3;'>%4</span><br>")
+                        .arg(nameColor, name, aiMsgColor, htmlMsg));
+                        
     chatHistory->verticalScrollBar()->setValue(chatHistory->verticalScrollBar()->maximum());
 }
 
 void ChatDialog::sendToAI(const QString &userMessage) {
+    // 1. 读取本地 config.ini 配置
     QString configPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/config.ini";
     QSettings settings(configPath, QSettings::IniFormat);
-    QString currentConfig = settings.value("CurrentConfig").toString();
     
+    // 读取当前选中的配置名字
+    QString currentConfig = settings.value("CurrentConfig").toString();
     if (currentConfig.isEmpty()) {
         appendMessage("请先在右键菜单里设置 AI 接口！", false);
         return;
     }
 
+    // 进组读取对应的参数
     settings.beginGroup(currentConfig);
     QString encryptedKey = settings.value("apiKey").toString();
     QString apiKey = decryptString(encryptedKey); 
@@ -178,12 +195,15 @@ void ChatDialog::sendToAI(const QString &userMessage) {
         return;
     }
 
+    // 2. 构建发送的网络请求
     QUrl url(apiUrl);
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setRawHeader("Authorization", ("Bearer " + apiKey).toUtf8());
 
     QJsonArray messagesArray;
+
+    // 加入“角色设定”（系统提示词）
     if (!systemPrompt.trimmed().isEmpty()) {
         QJsonObject sysObj;
         sysObj["role"] = "system";
@@ -191,38 +211,76 @@ void ChatDialog::sendToAI(const QString &userMessage) {
         messagesArray.append(sysObj);
     }
 
+    // 加入用户当前的输入
     QJsonObject messageObj;
     messageObj["role"] = "user";
     messageObj["content"] = userMessage;
     messagesArray.append(messageObj);
 
+    // 构建 JSON 数据
     QJsonObject json;
-    json["model"] = modelName;
+    json["model"] = modelName; 
     json["messages"] = messagesArray;
-    json["temperature"] = 0.7;
+    json["temperature"] = 0.7; 
 
     QJsonDocument doc(json);
     QByteArray postData = doc.toJson();
 
+    // 3. 发送 POST 请求
     QNetworkReply *reply = networkManager->post(request, postData);
 
+    // 4. 异步接收结果（采用最原始的 append 方式，绝对不会崩）
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         if (reply->error() == QNetworkReply::NoError) {
             QByteArray responseData = reply->readAll();
             QJsonDocument responseDoc = QJsonDocument::fromJson(responseData);
             QJsonObject responseObj = responseDoc.object();
+            
             QJsonArray choices = responseObj["choices"].toArray();
             if (!choices.isEmpty()) {
                 QJsonObject firstChoice = choices[0].toObject();
                 QJsonObject message = firstChoice["message"].toObject();
                 QString aiText = message["content"].toString();
+                
+                // 把 AI 的回答直接丢给 appendMessage 统一处理
                 appendMessage(aiText, false);
             }
         } else {
+            // 网络出错了
             appendMessage("网络好像断开了... " + reply->errorString(), false);
         }
-        reply->deleteLater();
+        reply->deleteLater(); // 释放内存
     });
+}
+
+void ChatDialog::updateTheme() {
+    // 读取配置（默认浅色）
+    QString configPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/config.ini";
+    QSettings settings(configPath, QSettings::IniFormat);
+    bool isDark = settings.value("Theme/DarkMode", false).toBool();
+
+    // 定义颜色
+    QString bgColor = isDark ? "#2b2b2b" : "#ffffff";               // 白板背景
+    QString textColor = isDark ? "#e0e0e0" : "#333333";             // 聊天字体
+    QString inputBg = isDark ? "#3c3c3c" : "rgba(255, 255, 255, 200)"; // 输入框背景
+    QString inputBorder = isDark ? "#555555" : "#cccccc";           // 输入框边框
+
+    // 1. 设置白板颜色和圆角
+    whiteBox->setStyleSheet(QString("background-color: %1; border-radius: 10px;").arg(bgColor));
+
+    // 2. 设置聊天记录区（透明背景 + 动态字体颜色）
+    chatHistory->setStyleSheet(QString("border: none; background-color: transparent; font-size: 13px; color: %1;").arg(textColor));
+
+    // 3. 设置输入框
+    inputBox->setStyleSheet(QString("border: 1px solid %1; border-radius: 15px; padding: 5px 10px; background-color: %2; color: %3;")
+                            .arg(inputBorder, inputBg, textColor));
+
+    // 4. 设置发送按钮
+    sendBtn->setStyleSheet("background-color: #8f91d7; color: white; border-radius: 15px; padding: 5px 15px;");
+
+    // 5. 调整背景图片透明度（深色模式下调暗一点）
+    bgImageLabel->opacityValue = isDark ? 0.1 : 0.3; 
+    bgImageLabel->update(); // 通知图片重绘
 }
 
 // ================= PetWindow 的实现 =================
@@ -234,8 +292,7 @@ PetWindow::PetWindow(QWidget *parent) : QWidget(parent) {
     QLabel *bgLabel = new QLabel(this);
     bgLabel->setFixedSize(120, 120);
     
-    QString imagePath = QString(PROJECT_SOURCE_DIR) + "/images/ai-ke_GirdGirl.png";
-    QPixmap pixmap(imagePath);
+    QPixmap pixmap(":/images/ai-ke_GirdGirl.png");
     if (!pixmap.isNull()) {
         bgLabel->setPixmap(pixmap.scaled(120, 120, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     } else {
@@ -312,6 +369,7 @@ void PetWindow::mouseMoveEvent(QMouseEvent *event) {
 void PetWindow::contextMenuEvent(QContextMenuEvent *event) {
     QMenu menu(this);
     QAction *settingsAction = menu.addAction("设置 AI接口");
+    QAction *themeAction = menu.addAction("切换主题模式");
     QAction *quitAction = menu.addAction("关闭 AI桌面助手");
     menu.setStyleSheet("QMenu { background-color: white; border: 1px solid #ccc; }"
                        "QMenu::item { padding: 5px 20px; color: black; }"
@@ -322,6 +380,15 @@ void PetWindow::contextMenuEvent(QContextMenuEvent *event) {
         SettingsDialog *dialog = new SettingsDialog(nullptr); 
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->show();
+    } else if (selectedAction == themeAction) { // 🌟 处理切换逻辑
+        QString configPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/config.ini";
+        QSettings settings(configPath, QSettings::IniFormat);
+        bool isDark = settings.value("Theme/DarkMode", false).toBool();
+        
+        settings.setValue("Theme/DarkMode", !isDark); // 取反保存
+        settings.sync();
+        
+        chatDialog->updateTheme(); // 让聊天框立刻换肤
     } else if (selectedAction == quitAction) {
         QApplication::quit();
     }
