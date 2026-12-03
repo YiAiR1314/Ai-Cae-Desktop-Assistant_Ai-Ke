@@ -25,7 +25,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonDocument>
-#include <QFile>
 
 // ================= TransparentLabel 的实现 =================
 void TransparentLabel::paintEvent(QPaintEvent *event) {
@@ -72,16 +71,13 @@ ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {
     // 背景图片
     bgImageLabel = new TransparentLabel(whiteBox); 
     QPixmap bgPixmap(":/images/ai-ke_GirdGirl.png");
-
     if (!bgPixmap.isNull()) {
         bgImageLabel->setPixmap(bgPixmap);
-        bgImageLabel->opacityValue = 0.3;
         bgImageLabel->setGeometry(0, 0, dialogWidth, dialogHeight);
         bgImageLabel->setAlignment(Qt::AlignCenter);
-    } else {
-        qDebug() << "❌ 背景图片没加载出来，检查路径！";
     }
     bgImageLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+    bgImageLabel->setStyleSheet("background: transparent;");
     bgImageLabel->lower(); 
 
     QGraphicsDropShadowEffect *shadow = new QGraphicsDropShadowEffect(this);
@@ -93,20 +89,23 @@ ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {
     QVBoxLayout *innerLayout = new QVBoxLayout(whiteBox);
     innerLayout->setContentsMargins(15, 15, 15, 15);
     
-    chatHistory = new QTextEdit(whiteBox);
-    chatHistory->setStyleSheet("border: none; background-color: transparent; font-size: 13px;"); 
-    chatHistory->setReadOnly(true);
+    // 🌟 使用 QListWidget 完美替代 QTextEdit
+    chatHistory = new QListWidget(whiteBox);
+    chatHistory->setStyleSheet("border: none; background-color: transparent;");
+    chatHistory->setSelectionMode(QAbstractItemView::NoSelection);
+    chatHistory->setFocusPolicy(Qt::NoFocus);
+    chatHistory->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel); // 平滑滚动
+    chatHistory->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // 禁用横向滚动条
     innerLayout->addWidget(chatHistory);
 
+    // 底部输入区
     QHBoxLayout *inputLayout = new QHBoxLayout();
     inputBox = new QLineEdit(whiteBox);
     inputBox->setPlaceholderText("跟我聊点什么吧...");
-    inputBox->setStyleSheet("border: 1px solid #ccc; border-radius: 15px; padding: 5px 10px; background-color: rgba(255, 255, 255, 200);");
-    inputBox->setMinimumHeight(30);
+    inputBox->setMinimumHeight(35);
     
     sendBtn = new QPushButton("发送", whiteBox);
-    sendBtn->setStyleSheet("background-color: #8f91d7; color: white; border-radius: 15px; padding: 5px 15px;");
-    sendBtn->setMinimumHeight(30);
+    sendBtn->setMinimumHeight(35);
     
     inputLayout->addWidget(inputBox);
     inputLayout->addWidget(sendBtn);
@@ -115,172 +114,176 @@ ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {
     connect(sendBtn, &QPushButton::clicked, this, [this]() {
         QString text = inputBox->text().trimmed();
         if (!text.isEmpty()) {
-            appendMessage(text, true);
             inputBox->clear();
-            // appendMessage("思考中...咕叽咕叽...", false); 
             sendToAI(text); 
         }
     });
     connect(inputBox, &QLineEdit::returnPressed, sendBtn, &QPushButton::click);
-    // 初始化完毕后，立刻调用刷新主题
+    
     updateTheme(); 
 }
 
-void ChatDialog::enterEvent(QEnterEvent *event) {
-    Q_UNUSED(event);
-}
-
-void ChatDialog::leaveEvent(QEvent *event) {
-    Q_UNUSED(event);
-}
+void ChatDialog::enterEvent(QEnterEvent *event) { Q_UNUSED(event); }
+void ChatDialog::leaveEvent(QEvent *event) { Q_UNUSED(event); }
 
 void ChatDialog::appendMessage(const QString &msg, bool isUser) {
-    // 读取当前主题
     QString configPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/config.ini";
     QSettings settings(configPath, QSettings::IniFormat);
     bool isDark = settings.value("Theme/DarkMode", false).toBool();
     
-    QString nameColor = isUser ? "#00e5ff" : (isDark ? "#b388ff" : "#8f91d7"); 
-    QString userMsgColor = isDark ? "#ffffff" : "#000000"; 
-    QString aiMsgColor = isDark ? "#d4d4d4" : "#333333"; 
-    QString codeBg = isDark ? "#222222" : "#f0f0f0";   
-    QString name = isUser ? "仿真狂人" : "珂";
+    // 🎨 微信级高级配色
+    QString nameColor = isUser ? (isDark ? "#c4b5fd" : "#7c3aed") : (isDark ? "#93c5fd" : "#2563eb");
+    QString bubbleBg = isUser ? (isDark ? "#4c1d95" : "#ede9fe") : (isDark ? "#374151" : "#ffffff");
+    QString textColor = isUser ? (isDark ? "#f3f4f6" : "#1f2937") : (isDark ? "#d1d5db" : "#374151");
     
-    // 基础文本转义和换行处理
-    QString safeMsg = msg.toHtmlEscaped(); 
-    safeMsg.replace("\n", "<br>");
+    // 1. 自定义行控件
+    QWidget *rowWidget = new QWidget();
+    QHBoxLayout *rowLayout = new QHBoxLayout(rowWidget);
+    rowLayout->setContentsMargins(5, 5, 5, 5);
+    rowLayout->setSpacing(10);
     
+    // 2. 头像（目前用圆形占位，以后可以直接换成 QPixmap）
+    QLabel *avatar = new QLabel();
+    avatar->setFixedSize(36, 36);
+    avatar->setStyleSheet(QString("background-color: %1; border-radius: 18px;").arg(nameColor));
+    
+    // 3. 气泡
+    QLabel *bubble = new QLabel(msg);
+    bubble->setWordWrap(true); // 自动换行
+    bubble->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    bubble->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred); // 限制最大宽度
+    // 气泡最大宽度限制，防止内容过长时撑爆窗口
+    bubble->setMaximumWidth(this->width() * 0.8);
+    bubble->setStyleSheet(QString(
+        "background-color: %1; color: %2; padding: 12px 16px; border-radius: 12px; font-size: 13px; line-height: 1.4;"
+    ).arg(bubbleBg, textColor));
+    
+    // 4. 布局组装：左侧珂，右侧用户
+    // 🌟 2. 重新组装主布局：用 contentWidget 把名字和气泡包起来
+    QWidget *contentWidget = new QWidget();
+    QVBoxLayout *contentLayout = new QVBoxLayout(contentWidget);
+    contentLayout->setContentsMargins(0, 0, 0, 0);
+    contentLayout->setSpacing(4);
+
+    QLabel *nameLabel = new QLabel(isUser ? "你" : "珂");
+    nameLabel->setStyleSheet(QString("color: %1; font-size: 12px; font-weight: bold;").arg(nameColor));
+
+    // 名字和气泡在内部对齐（靠左还是靠右）
     if (isUser) {
-        chatHistory->append(QString("<span style='color:%1; font-weight:bold;'>%2:</span><br><span style='color:%3;'>%4</span><br>")
-                            .arg(nameColor, name, userMsgColor, safeMsg));
-        return; // 用户消息处理完直接返回，不走下面的 Markdown 解析
+        contentLayout->addWidget(nameLabel, 0, Qt::AlignRight);
+        contentLayout->addWidget(bubble, 0, Qt::AlignRight);
+    } else {
+        contentLayout->addWidget(nameLabel, 0, Qt::AlignLeft);
+        contentLayout->addWidget(bubble, 0, Qt::AlignLeft);
     }
 
-    // 🌟 只有在 AI 回复时，才解析 Markdown 的代码块和加粗
-    QString htmlMsg = msg.toHtmlEscaped(); 
-    htmlMsg.replace(QRegularExpression("\\*\\*(.*?)\\*\\*"), "<b>\\1</b>");
-    htmlMsg.replace(QRegularExpression("`(.*?)`"), QString("<code style='background-color:%1; padding:2px; border-radius:3px;'>\\1</code>").arg(codeBg));
-    htmlMsg.replace(QRegularExpression("```(.*?)```"), QString("<pre style='background-color:%1; padding:5px; border-radius:5px; font-size:11px;'>\\1</pre>").arg(codeBg));
-    htmlMsg.replace("\n", "<br>");
+    rowLayout->setContentsMargins(5, 5, 5, 5);
+    rowLayout->setSpacing(10);
 
-    chatHistory->append(QString("<span style='color:%1; font-weight:bold;'>%2:</span><br><span style='color:%3;'>%4</span><br>")
-                        .arg(nameColor, name, aiMsgColor, htmlMsg));
-                        
-    chatHistory->verticalScrollBar()->setValue(chatHistory->verticalScrollBar()->maximum());
+    // 把头像、内容盒子、弹性空间组装到一起
+    if (isUser) {
+        rowLayout->addStretch(1);            // 左侧弹簧把内容推向右边
+        rowLayout->addWidget(contentWidget); // 中间放名字和气泡的盒子
+        rowLayout->addWidget(avatar);        // 右侧放头像
+    } else {
+        rowLayout->addWidget(avatar);        // 左侧放头像
+        rowLayout->addWidget(contentWidget); // 中间放名字和气泡的盒子
+        rowLayout->addStretch(1);            // 右侧弹簧把内容推向左边
+    }
+    
+    // 5. 添加进列表
+    QListWidgetItem *item = new QListWidgetItem(chatHistory);
+    item->setSizeHint(rowWidget->sizeHint()); // 让Item高度自适应内容
+    chatHistory->setItemWidget(item, rowWidget);
+    
+    // 滚动到底部
+    chatHistory->scrollToBottom();
 }
 
 void ChatDialog::sendToAI(const QString &userMessage) {
-    // 1. 读取本地 config.ini 配置
     QString configPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/config.ini";
     QSettings settings(configPath, QSettings::IniFormat);
-    
-    // 读取当前选中的配置名字
     QString currentConfig = settings.value("CurrentConfig").toString();
-    if (currentConfig.isEmpty()) {
-        appendMessage("请先在右键菜单里设置 AI 接口！", false);
-        return;
-    }
+    if (currentConfig.isEmpty()) { appendMessage("请先设置接口", false); return; }
 
-    // 进组读取对应的参数
     settings.beginGroup(currentConfig);
-    QString encryptedKey = settings.value("apiKey").toString();
-    QString apiKey = decryptString(encryptedKey); 
-    QString apiUrl = settings.value("apiUrl", "https://api.deepseek.com/chat/completions").toString();
-    QString modelName = settings.value("modelName", "deepseek-chat").toString();
-    QString systemPrompt = settings.value("systemPrompt", "你是一个可爱的桌面助手。").toString();
+    QString apiKey = decryptString(settings.value("apiKey").toString()); 
+    QString apiUrl = settings.value("apiUrl").toString();
+    QString modelName = settings.value("modelName").toString();
+    QString systemPrompt = settings.value("systemPrompt").toString();
     settings.endGroup();
+    if (apiKey.isEmpty()) { appendMessage("请先设置Key", false); return; }
 
-    if (apiKey.isEmpty()) {
-        appendMessage("请先在右键菜单里设置你的 API Key 哦！", false);
-        return;
-    }
+    // 1. 显示用户消息和“思考中”
+    appendMessage(userMessage, true);
+    appendMessage("正在思考中...咕叽咕叽...", false);
 
-    // 2. 构建发送的网络请求
+    // 2. 发起网络请求
     QUrl url(apiUrl);
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setRawHeader("Authorization", ("Bearer " + apiKey).toUtf8());
 
     QJsonArray messagesArray;
-
-    // 加入“角色设定”（系统提示词）
     if (!systemPrompt.trimmed().isEmpty()) {
-        QJsonObject sysObj;
-        sysObj["role"] = "system";
-        sysObj["content"] = systemPrompt;
+        QJsonObject sysObj; sysObj["role"] = "system"; sysObj["content"] = systemPrompt;
         messagesArray.append(sysObj);
     }
-
-    // 加入用户当前的输入
-    QJsonObject messageObj;
-    messageObj["role"] = "user";
-    messageObj["content"] = userMessage;
+    QJsonObject messageObj; messageObj["role"] = "user"; messageObj["content"] = userMessage;
     messagesArray.append(messageObj);
 
-    // 构建 JSON 数据
     QJsonObject json;
-    json["model"] = modelName; 
+    json["model"] = modelName;
     json["messages"] = messagesArray;
-    json["temperature"] = 0.7; 
 
-    QJsonDocument doc(json);
-    QByteArray postData = doc.toJson();
+    QNetworkReply *reply = networkManager->post(request, QJsonDocument(json).toJson());
 
-    // 3. 发送 POST 请求
-    QNetworkReply *reply = networkManager->post(request, postData);
-
-    // 4. 异步接收结果（采用最原始的 append 方式，绝对不会崩）
+    // 3. 接收结果
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        // 🌟 核心：直接从列表中删掉最后一项（也就是那个“思考中”）
+        if (chatHistory->count() > 0) {
+            QListWidgetItem *lastItem = chatHistory->takeItem(chatHistory->count() - 1);
+            delete lastItem;
+        }
+
         if (reply->error() == QNetworkReply::NoError) {
-            QByteArray responseData = reply->readAll();
-            QJsonDocument responseDoc = QJsonDocument::fromJson(responseData);
-            QJsonObject responseObj = responseDoc.object();
-            
-            QJsonArray choices = responseObj["choices"].toArray();
+            QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
+            QJsonArray choices = doc.object()["choices"].toArray();
             if (!choices.isEmpty()) {
-                QJsonObject firstChoice = choices[0].toObject();
-                QJsonObject message = firstChoice["message"].toObject();
-                QString aiText = message["content"].toString();
-                
-                // 把 AI 的回答直接丢给 appendMessage 统一处理
-                appendMessage(aiText, false);
+                QString aiText = choices[0].toObject()["message"].toObject()["content"].toString();
+                appendMessage(aiText, false); // 显示真实回复
             }
         } else {
-            // 网络出错了
             appendMessage("网络好像断开了... " + reply->errorString(), false);
         }
-        reply->deleteLater(); // 释放内存
+        reply->deleteLater();
     });
 }
 
 void ChatDialog::updateTheme() {
-    // 读取配置（默认浅色）
     QString configPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/config.ini";
     QSettings settings(configPath, QSettings::IniFormat);
     bool isDark = settings.value("Theme/DarkMode", false).toBool();
 
-    // 定义颜色
-    QString bgColor = isDark ? "#2b2b2b" : "#ffffff";               // 白板背景
-    QString textColor = isDark ? "#e0e0e0" : "#333333";             // 聊天字体
-    QString inputBg = isDark ? "#3c3c3c" : "rgba(255, 255, 255, 200)"; // 输入框背景
-    QString inputBorder = isDark ? "#555555" : "#cccccc";           // 输入框边框
+    // 1. 修改白板背景色
+    whiteBox->setStyleSheet(QString("background-color: %1; border-radius: 10px;").arg(isDark ? "#1e1e24" : "#ffffff"));
 
-    // 1. 设置白板颜色和圆角
-    whiteBox->setStyleSheet(QString("background-color: %1; border-radius: 10px;").arg(bgColor));
+    // 2. 输入框样式
+    QString inputBg = isDark ? "#2d2d35" : "#f3f4f6";               
+    QString inputBorder = isDark ? "#4b5563" : "#d1d5db";           
+    QString inputText = isDark ? "#e5e7eb" : "#111827";             
+    inputBox->setStyleSheet(QString(
+        "QLineEdit { border: 1px solid %1; border-radius: 15px; padding: 5px 10px; background-color: %2; color: %3; }"
+    ).arg(inputBorder, inputBg, inputText));
 
-    // 2. 设置聊天记录区（透明背景 + 动态字体颜色）
-    chatHistory->setStyleSheet(QString("border: none; background-color: transparent; font-size: 13px; color: %1;").arg(textColor));
+    // 3. 发送按钮
+    sendBtn->setStyleSheet("QPushButton { background-color: #8f91d7; color: white; border-radius: 15px; padding: 5px 15px; }");
 
-    // 3. 设置输入框
-    inputBox->setStyleSheet(QString("border: 1px solid %1; border-radius: 15px; padding: 5px 10px; background-color: %2; color: %3;")
-                            .arg(inputBorder, inputBg, textColor));
-
-    // 4. 设置发送按钮
-    sendBtn->setStyleSheet("background-color: #8f91d7; color: white; border-radius: 15px; padding: 5px 15px;");
-
-    // 5. 调整背景图片透明度（深色模式下调暗一点）
-    bgImageLabel->opacityValue = isDark ? 0.1 : 0.3; 
-    bgImageLabel->update(); // 通知图片重绘
+    // 4. 背景图透明度
+    bgImageLabel->opacityValue = isDark ? 0.08 : 0.25; 
+    bgImageLabel->update(); 
+    
+    // 5. 重绘所有气泡以适配新主题（可选，但为了完美切换，这里暂不重绘历史气泡，新气泡会直接使用新主题色）
 }
 
 // ================= PetWindow 的实现 =================
@@ -296,7 +299,7 @@ PetWindow::PetWindow(QWidget *parent) : QWidget(parent) {
     if (!pixmap.isNull()) {
         bgLabel->setPixmap(pixmap.scaled(120, 120, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     } else {
-        bgLabel->setStyleSheet("background-color: orange; border-radius: 60px;"); // 兜底
+        bgLabel->setStyleSheet("background-color: orange; border-radius: 60px;");
     }
     bgLabel->move(0, 0);
     bgLabel->setStyleSheet("background: transparent;");
@@ -307,20 +310,12 @@ PetWindow::PetWindow(QWidget *parent) : QWidget(parent) {
     chatDialog->appendMessage("你好！我是AI-CAE桌面娘，珂～", false);
 
     hideTimer = new QTimer(this);
-    hideTimer->setInterval(100); // 每 100 毫秒检查一次
+    hideTimer->setInterval(100);
     connect(hideTimer, &QTimer::timeout, this, [this]() {
-        // 如果聊天框正在显示
         if (chatDialog->isVisible()) {
-            // 获取鼠标当前的全局位置
             QPoint cursorPos = QCursor::pos();
-            
             bool onPet = rect().contains(mapFromGlobal(cursorPos));
-            
-            // 判断鼠标是否在聊天框身上（加上聊天框四周的阴影边距 15 像素容错）
-            QRect chatRect = chatDialog->geometry();
-            // 因为 chatDialog 是独立窗口，需要把全局坐标转换一下
             bool onChat = chatDialog->rect().contains(chatDialog->mapFromGlobal(cursorPos));
-
             if (!onPet && !onChat) {
                 chatDialog->hide();
             }
@@ -336,9 +331,7 @@ void PetWindow::enterEvent(QEnterEvent *event) {
     hideTimer->start();
 }
 
-void PetWindow::leaveEvent(QEvent *event) {
-    Q_UNUSED(event);
-}
+void PetWindow::leaveEvent(QEvent *event) { Q_UNUSED(event); }
 
 void PetWindow::mousePressEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton) {
@@ -359,9 +352,7 @@ void PetWindow::mouseMoveEvent(QMouseEvent *event) {
             if (newPos.y() + height() > screenRect.bottom()) newPos.setY(screenRect.bottom() - height());
         }
         move(newPos);
-        if (chatDialog->isVisible()) {
-            updateChatDialogPosition(); 
-        }
+        if (chatDialog->isVisible()) updateChatDialogPosition();
         event->accept();
     }
 }
@@ -371,24 +362,20 @@ void PetWindow::contextMenuEvent(QContextMenuEvent *event) {
     QAction *settingsAction = menu.addAction("设置 AI接口");
     QAction *themeAction = menu.addAction("切换主题模式");
     QAction *quitAction = menu.addAction("关闭 AI桌面助手");
-    menu.setStyleSheet("QMenu { background-color: white; border: 1px solid #ccc; }"
-                       "QMenu::item { padding: 5px 20px; color: black; }"
-                       "QMenu::item:selected { background-color: #ff8c00; color: white; }");
+    menu.setStyleSheet("QMenu { background-color: white; border: 1px solid #ccc; } QMenu::item { padding: 5px 20px; color: black; } QMenu::item:selected { background-color: #ff8c00; color: white; }");
 
     QAction *selectedAction = menu.exec(event->globalPos());
     if (selectedAction == settingsAction) {
         SettingsDialog *dialog = new SettingsDialog(nullptr); 
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->show();
-    } else if (selectedAction == themeAction) { // 🌟 处理切换逻辑
+    } else if (selectedAction == themeAction) {
         QString configPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/config.ini";
         QSettings settings(configPath, QSettings::IniFormat);
         bool isDark = settings.value("Theme/DarkMode", false).toBool();
-        
-        settings.setValue("Theme/DarkMode", !isDark); // 取反保存
+        settings.setValue("Theme/DarkMode", !isDark);
         settings.sync();
-        
-        chatDialog->updateTheme(); // 让聊天框立刻换肤
+        chatDialog->updateTheme();
     } else if (selectedAction == quitAction) {
         QApplication::quit();
     }
@@ -407,15 +394,10 @@ void PetWindow::updateChatDialogPosition() {
     int targetX = globalPos.x() + width() / 2 - dialogW / 2 + shadowMargin;
     int targetY = globalPos.y() - dialogH + shadowMargin;
 
-    if (targetX - shadowMargin < screenRect.left()) {
-        targetX = screenRect.left() + shadowMargin;
-    } else if (targetX + dialogW - shadowMargin > screenRect.right()) {
-        targetX = screenRect.right() - dialogW + shadowMargin;
-    }
+    if (targetX - shadowMargin < screenRect.left()) targetX = screenRect.left() + shadowMargin;
+    else if (targetX + dialogW - shadowMargin > screenRect.right()) targetX = screenRect.right() - dialogW + shadowMargin;
 
-    if (targetY < screenRect.top()) {
-        targetY = globalPos.y() + height() - shadowMargin; 
-    }
+    if (targetY < screenRect.top()) targetY = globalPos.y() + height() - shadowMargin; 
     chatDialog->move(targetX, targetY);
 }
 
@@ -426,9 +408,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
 
     setWindowTitle("AI 接口设置");
     setFixedSize(450, 400);
-    setStyleSheet("QDialog { background-color: #f9f9f9; } "
-                  "QLineEdit, QTextEdit, QComboBox { border: 1px solid #ccc; border-radius: 5px; padding: 5px; } "
-                  "QPushButton { background-color: #ff8c00; color: white; border-radius: 5px; padding: 5px 15px; font-weight: bold; }");
+    setStyleSheet("QDialog { background-color: #f9f9f9; } QLineEdit, QTextEdit, QComboBox { border: 1px solid #ccc; border-radius: 5px; padding: 5px; } QPushButton { background-color: #ff8c00; color: white; border-radius: 5px; padding: 5px 15px; font-weight: bold; }");
 
     QVBoxLayout *mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(20, 20, 20, 20);

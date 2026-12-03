@@ -9,6 +9,7 @@
 #include <QSettings>
 #include <QPoint>
 #include <QLabel>
+#include <QListWidget>
 #include <QTextCursor>
 
 // ================= 自定义透明 QLabel =================
@@ -29,12 +30,16 @@ public:
 	void updateTheme();
 
 private:
-    QTextEdit *chatHistory;
+    QListWidget *chatHistory;
     QLineEdit *inputBox;
     QNetworkAccessManager *networkManager;
 	QWidget *whiteBox;
     QPushButton *sendBtn;
     TransparentLabel *bgImageLabel;
+	QTextCursor currentReplyCursor; // 🌟 用于流式输出的光标
+	QString streamBuffer; // 🌟 用于处理流式接收时的残包
+	QString currentAiRawText; // 🌟 用来记录当前AI流式输出累积的纯文本
+	QString fullChatLogHtml; // 🌟 记录除当前 AI 回复外的所有历史 HTML
 	void enterEvent(QEnterEvent *event) override;
     void leaveEvent(QEvent *event) override;
     void sendToAI(const QString &userMessage);
