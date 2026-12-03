@@ -24,6 +24,8 @@
 #include <QStandardPaths>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPaintEvent>
 
 // =========================================================================
 // 🌟 高阶加密模块：基于 HMAC-SHA256 的流加密算法
@@ -92,6 +94,39 @@ QString decryptString(const QString &cipherText) {
 }
 // =========================================================================
 
+// 自定义一个带透明度的 QLabel
+class TransparentLabel : public QLabel {
+public:
+    qreal opacityValue = 1.0; 
+
+    TransparentLabel(QWidget *parent = nullptr) : QLabel(parent) {}
+
+protected:
+    void paintEvent(QPaintEvent *event) override {
+        Q_UNUSED(event);
+        if (pixmap().isNull()) return;
+
+        QPainter painter(this);
+        painter.setOpacity(opacityValue); // 设置透明度
+        painter.setRenderHint(QPainter::SmoothPixmapTransform); // 开启平滑抗锯齿
+
+        // 🌟 核心：计算等比例缩放，并居中显示
+        // 获取当前标签的实际大小（整个白板大小）
+        QSize labelSize = this->size();
+        
+        // 把原图按比例缩放到能放进 labelSize 里面
+        QSize targetSize = labelSize * 1.2; 
+        QPixmap scaledPixmap = pixmap().scaled(targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        
+        // 计算居中位置
+        int x = (labelSize.width() - scaledPixmap.width()) / 2;
+        int y = (labelSize.height() - scaledPixmap.height()) / 2;
+
+        // 绘制图片
+        painter.drawPixmap(x, y, scaledPixmap);
+    }
+};
+
 // ================= ChatDialog 的实现 =================
 ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {
     // 网络管理器
@@ -124,31 +159,54 @@ ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {
     setFixedSize(dialogWidth + shadowMargin * 2, dialogHeight + shadowMargin * 2);
     // =========================================================
 
-    // 最外层布局，留出空间给阴影显示
+    // 1. 最外层布局（留出阴影边距）
     QVBoxLayout *mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(shadowMargin, shadowMargin, shadowMargin, shadowMargin);
 
-    // 白色背景容器
+    // 2. 白色底色容器（它负责纯白色的背景）
     QWidget *whiteBox = new QWidget(this);
+    // 🌟 这里你可以随便改颜色，比如 #ffffff 是纯白，#f0f0f0 是浅灰
     whiteBox->setStyleSheet("background-color: #ffffff; border-radius: 10px;"); 
     mainLayout->addWidget(whiteBox);
 
-    // 阴影特效
+    // 3. 🌟 用来垫底的背景图片 QLabel
+    QLabel *bgImageLabel = new QLabel(whiteBox); 
+    bgImageLabel->setGeometry(0, 0, dialogWidth, dialogHeight); // 尺寸和白板完全一致
+    QString imagePath = QString(PROJECT_SOURCE_DIR) + "/images/ai-ke_GirdGirl.png";
+	QPixmap bgPixmap(imagePath);
+    
+    if (!bgPixmap.isNull()) {
+        TransparentLabel *bgImageLabel = new TransparentLabel(whiteBox); 
+        bgImageLabel->setPixmap(bgPixmap);
+        // 透视效果
+        bgImageLabel->opacityValue = 0.3;
+
+        // 标签铺满白板，图片在中间
+        bgImageLabel->setGeometry(0, 0, dialogWidth, dialogHeight);
+        bgImageLabel->setAlignment(Qt::AlignCenter);
+
+    } else {
+        qDebug() << "❌ 背景图片没加载出来，检查路径！";
+    }
+    
+    // 🌟 极其关键：让鼠标点击穿透背景图，这样你的输入框和聊天区才能被点到！
+    bgImageLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+    bgImageLabel->lower(); 
+
+    // 4. 阴影特效（作用在白色容器上）
     QGraphicsDropShadowEffect *shadow = new QGraphicsDropShadowEffect(this);
     shadow->setBlurRadius(20);               
     shadow->setColor(QColor(0, 0, 0, 80));   
     shadow->setOffset(0, 4);                 
     whiteBox->setGraphicsEffect(shadow);     
 
-    // 内部布局
+    // 5. 内部布局（用来放聊天记录和输入框）
     QVBoxLayout *innerLayout = new QVBoxLayout(whiteBox);
     innerLayout->setContentsMargins(15, 15, 15, 15);
     
-    // 聊天记录显示区
+    // 聊天记录区（必须设为透明背景，否则会挡住图片）
     chatHistory = new QTextEdit(whiteBox);
-    // 🌟 核心修改 2：删掉写死的尺寸，让它跟着窗口自动放大
-    // chatHistory->setFixedSize(300, 200); 
-    chatHistory->setStyleSheet("border: none; background-color: transparent; font-size: 13px;"); // 稍微调大一点字号
+    chatHistory->setStyleSheet("border: none; background-color: transparent; font-size: 13px;"); 
     chatHistory->setReadOnly(true);
     innerLayout->addWidget(chatHistory);
 
@@ -156,11 +214,12 @@ ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {
     QHBoxLayout *inputLayout = new QHBoxLayout();
     inputBox = new QLineEdit(whiteBox);
     inputBox->setPlaceholderText("跟我聊点什么吧...");
-    inputBox->setStyleSheet("border: 1px solid #ccc; border-radius: 15px; padding: 5px 10px;"); // 稍微改圆润一点
+    // 输入框加一点半透明白底，防止背景太花看不清字
+    inputBox->setStyleSheet("border: 1px solid #ccc; border-radius: 15px; padding: 5px 10px; background-color: rgba(255, 255, 255, 200);");
     inputBox->setMinimumHeight(30);
     
     QPushButton *sendBtn = new QPushButton("发送", whiteBox);
-    sendBtn->setStyleSheet("background-color: #8f91d7; color: white; border-radius: 15px; padding: 5px 15px;"); // 按钮也圆润点
+    sendBtn->setStyleSheet("background-color: #8f91d7; color: white; border-radius: 15px; padding: 5px 15px;");
     sendBtn->setMinimumHeight(30);
     
     inputLayout->addWidget(inputBox);
