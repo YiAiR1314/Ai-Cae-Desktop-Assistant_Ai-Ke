@@ -16,6 +16,8 @@ qt_add_executable(Ai-Ke
     mainwindow.ui
     petwindow.h
     petwindow.cpp
+    crypto.h
+    crypto.cpp
 )
 
 target_link_libraries(Ai-Ke PRIVATE Qt6::Widgets Qt6::Network)
