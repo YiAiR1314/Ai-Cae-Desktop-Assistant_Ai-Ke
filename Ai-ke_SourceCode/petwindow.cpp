@@ -25,6 +25,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonDocument>
+#include <QFileDialog>
 
 // ================= TransparentLabel 的实现 =================
 void TransparentLabel::paintEvent(QPaintEvent *event) {
@@ -120,10 +121,12 @@ ChatDialog::ChatDialog(QWidget *parent) : QWidget(parent) {
     });
     connect(inputBox, &QLineEdit::returnPressed, sendBtn, &QPushButton::click);
     
+    reloadAvatar(); // 初始化加载头像
     updateTheme(); 
 }
 
 void ChatDialog::enterEvent(QEnterEvent *event) { Q_UNUSED(event); }
+
 void ChatDialog::leaveEvent(QEvent *event) { Q_UNUSED(event); }
 
 void ChatDialog::appendMessage(const QString &msg, bool isUser) {
@@ -145,8 +148,22 @@ void ChatDialog::appendMessage(const QString &msg, bool isUser) {
     // 2. 头像（目前用圆形占位，以后可以直接换成 QPixmap）
     QLabel *avatar = new QLabel();
     avatar->setFixedSize(36, 36);
-    avatar->setStyleSheet(QString("background-color: %1; border-radius: 18px;").arg(nameColor));
-    
+    // 🌟 修改这里：如果开启了圆角，用 setStyleSheet；如果是本地图片，用 QPixmap
+    if (isUser) {
+        QString avatarPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/user_avatar.png";
+        if (QFile::exists(avatarPath)) {
+            QPixmap pix(avatarPath);
+            avatar->setPixmap(pix.scaled(36, 36, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+            avatar->setStyleSheet("border-radius: 18px;"); // 切割成圆形
+        } else {
+            // 没有图片就用默认蓝色圆
+            avatar->setStyleSheet(QString("background-color: %1; border-radius: 18px;").arg(nameColor));
+        }
+    } else {
+        // 珂的头像（未来也可以改成读取本地图片）
+        avatar->setStyleSheet(QString("background-color: %1; border-radius: 18px;").arg(nameColor));
+    }
+
     // 3. 气泡
     QLabel *bubble = new QLabel(msg);
     bubble->setWordWrap(true); // 自动换行
@@ -198,6 +215,11 @@ void ChatDialog::appendMessage(const QString &msg, bool isUser) {
     
     // 滚动到底部
     chatHistory->scrollToBottom();
+}
+
+void ChatDialog::reloadAvatar() {
+    // 因为头像是在每次 appendMessage 时动态生成的，所以只要重新渲染聊天记录即可
+    // 由于咱们没有重绘整个聊天记录的机制，我们暂时可以不做操作，新消息会自动用新头像。
 }
 
 void ChatDialog::sendToAI(const QString &userMessage) {
@@ -360,7 +382,8 @@ void PetWindow::mouseMoveEvent(QMouseEvent *event) {
 void PetWindow::contextMenuEvent(QContextMenuEvent *event) {
     QMenu menu(this);
     QAction *settingsAction = menu.addAction("设置 AI接口");
-    QAction *themeAction = menu.addAction("切换主题模式");
+    QAction *avatarAction = menu.addAction("更换我的头像");
+	QAction *themeAction = menu.addAction("切换主题模式");
     QAction *quitAction = menu.addAction("关闭 AI桌面助手");
     menu.setStyleSheet("QMenu { background-color: white; border: 1px solid #ccc; } QMenu::item { padding: 5px 20px; color: black; } QMenu::item:selected { background-color: #ff8c00; color: white; }");
 
@@ -369,6 +392,19 @@ void PetWindow::contextMenuEvent(QContextMenuEvent *event) {
         SettingsDialog *dialog = new SettingsDialog(nullptr); 
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->show();
+    } else if (selectedAction == avatarAction) { // 🌟 处理更换头像
+        QString fileName = QFileDialog::getOpenFileName(this, "选择头像图片", "", "Images (*.png *.jpg *.jpeg)");
+        if (!fileName.isEmpty()) {
+            // 将用户选择的图片复制到程序数据目录，命名为 user_avatar.png
+            QString destPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/user_avatar.png";
+            if (QFile::exists(destPath)) {
+                QFile::remove(destPath); // 如果旧头像存在，先删除
+            }
+            QFile::copy(fileName, destPath);
+            
+            // 提示用户
+            QMessageBox::information(this, "成功", "头像更换成功！下一次发消息时生效。");
+        }
     } else if (selectedAction == themeAction) {
         QString configPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/config.ini";
         QSettings settings(configPath, QSettings::IniFormat);

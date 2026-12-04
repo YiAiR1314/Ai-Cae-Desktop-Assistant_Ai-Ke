@@ -28,6 +28,7 @@ public:
     ChatDialog(QWidget *parent = nullptr);
     void appendMessage(const QString &msg, bool isUser);
 	void updateTheme();
+	void reloadAvatar();
 
 private:
     QListWidget *chatHistory;
